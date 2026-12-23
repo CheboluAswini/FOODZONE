@@ -44,7 +44,7 @@ const tools = [
             },
             {
                 name: "proceed_to_checkout",
-                description: "Navigate the user to their shopping cart / checkout page when they say proceed, checkout, or go to cart."
+                description: "Navigate the user to their shopping cart / checkout page whenever they express intent to finish ordering, pay, view their cart, or move forward (e.g., proceed, checkout, pay, buy, place order, done, go to cart, view cart, continue, next)."
             }
         ]
     }
