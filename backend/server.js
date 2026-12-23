@@ -66,17 +66,21 @@ try {
     paymentRouter = require('./routes/paymentRoute');
 } catch (e) {}
 
-app.use('/api/user', userRouter);
+const rateLimit = require('./middleware/rateLimit');
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 50, message: 'Too many auth attempts, please try again later.' });
+const chatLimiter = rateLimit({ windowMs: 60 * 1000, max: 20, message: 'Too many chat requests, please slow down.' });
+
+app.use('/api/user', authLimiter, userRouter);
 app.use('/api/food', foodRouter);
 app.use('/api/order', orderRouter);
-app.use('/api/chat', chatRouter);
+app.use('/api/chat', chatLimiter, chatRouter);
 app.use('/api/ml', mlRouter);
 if (paymentRouter) app.use('/api/payment', paymentRouter);
 
 // Temporary fix if adminRoute doesn't exist separately
 try {
     const adminRouter = require('./routes/adminRoute');
-    app.use('/api/admin', adminRouter);
+    app.use('/api/admin', authLimiter, adminRouter);
     console.log('   - /api/admin');
 } catch (e) {
     console.log('   - Admin route not found directly, falling back to adding /login mock');

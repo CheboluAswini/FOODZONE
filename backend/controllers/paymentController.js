@@ -126,6 +126,14 @@ const processStripe = async (req, res) => {
       });
     }
 
+    const finalAmount = Number(order.amount ?? amount);
+    if (!Number.isFinite(finalAmount) || finalAmount <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid order amount for Stripe payment"
+      });
+    }
+
     // Create Stripe checkout session
     const session = await stripe.checkout.sessions.create({
       payment_method_types: ['card'],
@@ -136,7 +144,7 @@ const processStripe = async (req, res) => {
             name: 'FOODZONE Order',
             description: `Order ID: ${orderId}`,
           },
-          unit_amount: Math.round(amount * 100),
+          unit_amount: Math.round(finalAmount * 100),
         },
         quantity: 1,
       }],

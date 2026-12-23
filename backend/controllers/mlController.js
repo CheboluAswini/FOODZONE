@@ -1,4 +1,5 @@
 const axios = require('axios');
+const mongoose = require('mongoose');
 const foodModel = require('../models/foodModel.js');
 const orderModel = require('../models/orderModel.js');
 const jwt = require('jsonwebtoken');
@@ -79,26 +80,39 @@ const buildPopularFallback = async (limit) => {
     ];
 
     const popular = await orderModel.aggregate(pipeline);
-    if (!popular.length) return [];
+    const validIds = popular
+        .map(p => p._id)
+        .filter(id => mongoose.Types.ObjectId.isValid(id));
 
-    const maxCount = Math.max(...popular.map(p => p.count || 0), 1);
-    const ids = popular.map(p => p._id);
-    const foods = await foodModel.find({
-        _id: { $in: ids },
-        available: true,
-        stock: { $gt: 0 }
-    });
-    const foodMap = new Map(foods.map(food => [food._id.toString(), food]));
+    if (validIds.length > 0) {
+        const maxCount = Math.max(...popular.map(p => p.count || 0), 1);
+        const foods = await foodModel.find({
+            _id: { $in: validIds },
+            available: true,
+            stock: { $gt: 0 }
+        });
+        const foodMap = new Map(foods.map(food => [food._id.toString(), food]));
 
-    return popular.map(p => {
-        const food = foodMap.get(String(p._id));
-        if (!food) return null;
-        return {
-            ...food._doc,
-            ml_score: (p.count || 0) / maxCount,
-            ml_reason: "Popular right now"
-        };
-    }).filter(Boolean);
+        const results = popular.map(p => {
+            const food = foodMap.get(String(p._id));
+            if (!food) return null;
+            return {
+                ...food._doc,
+                ml_score: (p.count || 0) / maxCount,
+                ml_reason: "Popular right now"
+            };
+        }).filter(Boolean);
+
+        if (results.length > 0) return results;
+    }
+
+    // Final fallback: return available menu items when no order history exists
+    const defaultFoods = await foodModel.find({ available: true, stock: { $gt: 0 } }).limit(limit);
+    return defaultFoods.map(food => ({
+        ...food._doc,
+        ml_score: 0.5,
+        ml_reason: "Chef's recommendation"
+    }));
 };
 
 const trainModel = async (req, res) => {

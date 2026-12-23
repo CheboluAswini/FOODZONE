@@ -1,92 +1,77 @@
-# 🍕 FOODZONE
+# 🍕 FOODZONE — AI-Powered Full-Stack Food Delivery Platform
 
-![FOODZONE Banner](https://via.placeholder.com/1000x250?text=FOODZONE+Food+Delivery+Platform)
+![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-20-339933?logo=node.js&logoColor=white)
+![Express](https://img.shields.io/badge/Express.js-4.19-000000?logo=express&logoColor=white)
+![Python](https://img.shields.io/badge/Python-FastAPI-009688?logo=fastapi&logoColor=white)
+![MongoDB](https://img.shields.io/badge/MongoDB-Atlas-47A248?logo=mongodb&logoColor=white)
+![Gemini](https://img.shields.io/badge/AI-Gemini%202.5%20Flash-4285F4?logo=google&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 
-A full-stack, end-to-end food delivery web application designed to handle customer orders, admin management, integrated payments, and seamless menu navigation.
+> **FOODZONE** is a production-oriented, 4-service food delivery platform combining **Agentic AI (Gemini Function Calling)**, a **Hybrid ML Recommendation Engine (ALS + TF-IDF)** with a **4-tier fallback strategy**, **Stripe webhook-verified payments**, and **database-isolated admin security**.
 
-## 🚀 Features
-- **User Frontend:** Browse menus, dynamic cart management, location/address persistence, and place orders.
-- **Admin Dashboard:** Add/remove food items, monitor real-time orders, and track user statuses.
-- **Payments:** Integrated Stripe checkout, Cash on Delivery, UPI, and NetBanking options.
-- **Authentication:** Secure JWT-based login for users and role-based validation for admins.
-- **Chatbot:** AI/Mock integrated chat assistance for an enhanced user experience.
+---
 
-## 🛠️ Tech Stack & Versions
-To avoid execution conflicts, the recommended development environment is:
-- **Node.js:** v18.x or v20.x
-- **React.js / Vite:** v18.3.1 / v6.4.1 
-- **Express.js:** v4.19.2
-- **MongoDB Database:** Mongoose v8.6.3
-- **Stripe SDK:** v16.9.0
-- **Tailwind / Standard CSS:** Custom CSS architecture
+## ✨ Key Highlights
 
-## 📋 Application Workflow
-1. **User Discovery:** Customer navigates the menu utilizing category filters.
-2. **Dynamic Cart:** Customer adds desired foods spanning across categories without page refresh.
-3. **Authentication Boundary:** Unauthenticated users are prompted to login/register to save their cart details into the database.
-4. **Checkout Engine:** Customer inputs their address, calculates final total including GST.
-5. **Payment Gateway:** Navigates to a 4-option payment screen holding the order in memory. Approving the payment posts to the Stripe API or records COD.
-6. **Admin Funnel**: The Admin Dashboard immediately registers the order state as "Pending", allowing staff to rotate the shipment to "Out for delivery".
+- **🤖 Agentic AI Chatbot (Gemini 2.5 Flash + Function Calling)**: Dynamically executes `search_menu`, `get_my_orders`, and `get_popular_items` against MongoDB to answer user queries with zero hallucination.
+- **🧠 Hybrid ML Recommendation Engine (FastAPI)**: Combines **Alternating Least Squares (ALS, 64 latent factors)** collaborative filtering with **TF-IDF** content-based filtering and a **+0.15 category boost**, backed by a **4-tier graceful degradation pipeline** (`hybrid-model` → `content-popular` → `popular` → `popular-db`) and a **5s latency SLA**.
+- **💳 Multi-Gateway Payments & Webhook Security**: Supports **Stripe Checkout** (with `express.raw()` + `stripe.webhooks.constructEvent()` signature verification), **COD**, **UPI**, and **NetBanking**.
+- **🔐 Defense-in-Depth Security**: JWT authentication, `bcryptjs` (10 salt rounds), dual-layer admin authorization (`admin_data` isolated database), CORS whitelisting, and in-memory rate limiting.
+- **🐳 Containerized & CI/CD Ready**: Docker Compose orchestration (MongoDB, Node.js Backend, Python ML Service) + GitHub Actions matrix testing across Node.js 18.x & 20.x.
 
-## ⚙️ Quick Start
+---
 
-**1. Clone the repository**
-```bash
-git clone https://github.com/CheboluAswini/FOODZONE.git
-cd FOODZONE
+## 🏗️ System Architecture
+
+```mermaid
+flowchart LR
+    U[User Browser\nReact + Vite :5173] -->|Axios + JWT| B[Node.js / Express API :5000]
+    A[Admin Dashboard\nReact + Vite :5176] -->|Axios + Admin JWT| B
+    B -->|Mongoose| M1[(MongoDB\nfoodzone)]
+    B -->|Isolated DB| M2[(MongoDB\nadmin_data)]
+    B -->|Checkout + Webhooks| S[Stripe API]
+    B -->|Function Calling| G[Gemini 2.5 Flash]
+    B -->|5s Timeout Proxy| ML[FastAPI ML Service :8000\nALS + TF-IDF]
+    ML -->|PyMongo| M1
 ```
 
-**2. Setup backend**
-```bash
-cd backend
-npm install
-npm run dev # Runs on port 5000
-```
-*Don't forget to configure your `.env` containing your `MONGODB_URI`, `JWT_SECRET`, and `STRIPE_SECRET_KEY`.*
+---
 
-**3. Setup frontend**
+## 🚀 Quick Start
+
+### 1. Run with Docker Compose
 ```bash
-cd frontend
-npm install
-npm run dev # Runs on port 5174
+docker-compose up --build
 ```
 
-**4. Setup admin**
+### 2. Run Locally (Development)
 ```bash
-cd admin
-npm install
-npm run dev # Runs on port 5173
+# Backend
+cd backend && npm install && npm run dev
+
+# User Frontend
+cd frontend && npm install && npm run dev
+
+# Admin Dashboard
+cd admin && npm install && npm run dev
+
+# ML Service
+cd ml-service && pip install -r requirements.txt && uvicorn main:app --port 8000
 ```
 
-## 🤖 ML Recommendations (Hybrid Architecture)
-The project includes a highly sophisticated Python ML service built utilizing `scikit-learn` and `implicit`. Instead of dummy recommendations, it trains an AI engine using real data pipelines.
+---
 
-**How the Hybrid Model Works:**
-1. **Collaborative Filtering (ALS)**: 
-   Uses User-Item interaction matrix construction to evaluate historical user orders. An `AlternatingLeastSquares` model calculates latent factors to recommend "items bought by users with similar dining carts."
-2. **Content-Based Filtering (TF-IDF)**:
-   A Vectorizer parses food descriptions, categories, and titles to map linguistic similarity across all database foods.
-3. **Hybrid Boot Scoring**:
-   At predicted inference, ALS outputs are boosted for specific users depending on their highest-rated TF-IDF item category correlations—giving high precision matching.
-
-**Security Enhancements & Vulnerabilities Fixed**:
-- Applied strict `cors` frontend origins, negating cross-site security threats.
-- Stripe processing modified to strictly require `express.raw()` request bodies for cryptographically secure webhook validation via `stripe.webhooks.constructEvent`.
-- Environment variable pipelines isolated preventing runtime crashes during Python memory cache evaluations.
-
-**Environment variables**
-- `ML_SERVICE_URL` (backend → ML service URL)
-- `ML_ADMIN_KEY` (shared secret for training endpoint)
-- `MONGODB_URI` (ML service DB connection)
-
-**Train the model on demand (runs async without blocking)**
+## 📊 ML Evaluation
+Offline ranking metrics (`Precision@K`, `Recall@K`, `NDCG@K`) are available in [`ml-service/evaluate.py`](ml-service/evaluate.py):
 ```bash
-POST /api/ml/train
-Header: x-ml-admin-key: <ML_ADMIN_KEY>
+python ml-service/evaluate.py
 ```
 
-**Fetch recommendations**
-```bash
-GET /api/ml/recommendations
-Header: token: <JWT>
-```
+---
+
+## 🛠️ Tech Stack
+- **Frontend**: React 18, Vite, React Router, Context API, Axios, React Toastify
+- **Backend**: Node.js 20, Express.js, Mongoose, JWT, bcryptjs, Stripe, Multer
+- **AI / ML**: Google Gemini 2.5 Flash (Function Calling), Python FastAPI, `implicit` (ALS), `scikit-learn` (TF-IDF), `joblib`
+- **DevOps**: Docker, Docker Compose, GitHub Actions, MongoDB Atlas
