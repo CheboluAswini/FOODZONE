@@ -14,11 +14,20 @@
 
 ## ✨ Key Highlights
 
-- **🤖 Agentic AI Chatbot (Gemini 2.5 Flash + Function Calling)**: Dynamically executes `search_menu`, `get_my_orders`, and `get_popular_items` against MongoDB to answer user queries with zero hallucination.
+- **🤖 Agentic AI Chatbot (Gemini 2.5 Flash + Function Calling + SSE)**: Dynamically executes `search_menu`, `get_my_orders`, `get_popular_items`, and `add_to_cart` against MongoDB, with **Server-Sent Events (SSE)** streaming via `POST /api/chat/stream`.
+- **🔍 Semantic Menu Search**: Uses Gemini `text-embedding-004` dense vector embeddings + cosine similarity (`GET /api/chat/semantic-search?q=...`) so users can search by craving or mood.
 - **🧠 Hybrid ML Recommendation Engine (FastAPI)**: Combines **Alternating Least Squares (ALS, 64 latent factors)** collaborative filtering with **TF-IDF** content-based filtering and a **+0.15 category boost**, backed by a **4-tier graceful degradation pipeline** (`hybrid-model` → `content-popular` → `popular` → `popular-db`) and a **5s latency SLA**.
 - **💳 Multi-Gateway Payments & Webhook Security**: Supports **Stripe Checkout** (with `express.raw()` + `stripe.webhooks.constructEvent()` signature verification), **COD**, **UPI**, and **NetBanking**.
 - **🔐 Defense-in-Depth Security**: JWT authentication, `bcryptjs` (10 salt rounds), dual-layer admin authorization (`admin_data` isolated database), CORS whitelisting, and in-memory rate limiting.
 - **🐳 Containerized & CI/CD Ready**: Docker Compose orchestration (MongoDB, Node.js Backend, Python ML Service) + GitHub Actions matrix testing across Node.js 18.x & 20.x.
+
+---
+
+## 🎬 Live Demo Recording
+
+> *Upload or link your screen recording (`docs/demo.gif` or a GitHub-hosted `.mp4`) below to showcase the end-to-end user, admin, AI chatbot, and Stripe checkout flow.*
+
+![FOODZONE Live Demo](docs/demo.gif)
 
 ---
 

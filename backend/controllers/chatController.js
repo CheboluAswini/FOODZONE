@@ -29,12 +29,34 @@ const tools = [
             {
                 name: "get_popular_items",
                 description: "Get the most popular/recommended food items on FOODZONE."
+            },
+            {
+                name: "add_to_cart",
+                description: "Add a specific food item from the menu to the user's shopping cart.",
+                parameters: {
+                    type: "OBJECT",
+                    properties: {
+                        itemName: { type: "STRING", description: "Name of the food item to add" },
+                        quantity: { type: "NUMBER", description: "Quantity to add (default 1)" }
+                    },
+                    required: ["itemName"]
+                }
             }
         ]
     }
 ];
 
-async function executeTool(name, args, userId) {
+function cosineSimilarity(a, b) {
+    let dot = 0, normA = 0, normB = 0;
+    for (let i = 0; i < a.length; i++) {
+        dot += a[i] * b[i];
+        normA += a[i] * a[i];
+        normB += b[i] * b[i];
+    }
+    return normA && normB ? dot / (Math.sqrt(normA) * Math.sqrt(normB)) : 0;
+}
+
+async function executeTool(name, args, userId, cartActions) {
     if (name === "search_menu") {
         const filter = { available: true };
         if (args?.category) filter.category = new RegExp(args.category, "i");
@@ -76,42 +98,55 @@ async function executeTool(name, args, userId) {
         return { popular: fallback };
     }
 
+    if (name === "add_to_cart") {
+        const item = await foodModel.findOne({
+            name: new RegExp(args?.itemName || "", "i"),
+            available: true
+        });
+        if (!item) {
+            return { error: `Could not find "${args?.itemName}" on the menu.` };
+        }
+        const qty = Math.max(1, Number(args?.quantity) || 1);
+        const action = { type: "ADD_TO_CART", itemId: item._id.toString(), name: item.name, price: item.price, quantity: qty };
+        cartActions.push(action);
+        return { added: true, item: item.name, quantity: qty, price: item.price };
+    }
+
     return { error: "Unknown tool" };
+}
+
+function extractUserId(token) {
+    if (!token) return null;
+    try {
+        const decoded = jwt.verify(token, process.env.JWT_SECRET || "development_secret_key_123");
+        return decoded.id;
+    } catch {
+        return null;
+    }
 }
 
 const askChatbot = async (req, res) => {
     try {
         const { message } = req.body;
-        const token = req.headers.token;
-
         if (!message) {
             return res.status(400).json({ success: false, message: "No message provided" });
         }
 
-        let userId = null;
-        if (token) {
-            try {
-                const decoded = jwt.verify(token, process.env.JWT_SECRET || "development_secret_key_123");
-                userId = decoded.id;
-            } catch (err) {
-                console.log("Token error in chat", err.message);
-            }
-        }
-
+        const userId = extractUserId(req.headers.token);
         const model = genAI.getGenerativeModel({
             model: "gemini-2.5-flash",
             tools,
             systemInstruction:
                 "You are a helpful, friendly AI assistant for FOODZONE, an online food delivery platform. " +
-                "Use the provided tools (search_menu, get_my_orders, get_popular_items) to retrieve real-time data before answering. " +
+                "Use the provided tools (search_menu, get_my_orders, get_popular_items, add_to_cart) to retrieve real-time data or add items to the cart. " +
                 "Never hallucinate menu items, prices, or order statuses."
         });
 
         const chat = model.startChat();
         let result = await chat.sendMessage(message);
         const toolsUsed = [];
+        const cartActions = [];
 
-        // Handle up to 3 rounds of function calling
         for (let step = 0; step < 3; step++) {
             const calls = result.response.functionCalls();
             if (!calls || calls.length === 0) break;
@@ -119,23 +154,91 @@ const askChatbot = async (req, res) => {
             const responses = [];
             for (const call of calls) {
                 toolsUsed.push(call.name);
-                const toolResult = await executeTool(call.name, call.args, userId);
-                responses.push({
-                    functionResponse: {
-                        name: call.name,
-                        response: toolResult
-                    }
-                });
+                const toolResult = await executeTool(call.name, call.args, userId, cartActions);
+                responses.push({ functionResponse: { name: call.name, response: toolResult } });
             }
             result = await chat.sendMessage(responses);
         }
 
-        const text = result.response.text();
-        res.json({ success: true, answer: text, toolsUsed });
+        res.json({ success: true, answer: result.response.text(), toolsUsed, cartActions });
     } catch (error) {
         console.error("Gemini AI Error:", error);
         res.status(500).json({ success: false, message: "Internal server error connecting to AI." });
     }
 };
 
-module.exports = { askChatbot };
+// Server-Sent Events (SSE) streaming endpoint for real-time token-by-token responses
+const askChatbotStream = async (req, res) => {
+    try {
+        const { message } = req.body;
+        if (!message) {
+            return res.status(400).json({ success: false, message: "No message provided" });
+        }
+
+        res.setHeader("Content-Type", "text/event-stream");
+        res.setHeader("Cache-Control", "no-cache");
+        res.setHeader("Connection", "keep-alive");
+
+        const userId = extractUserId(req.headers.token);
+        const model = genAI.getGenerativeModel({
+            model: "gemini-2.5-flash",
+            tools,
+            systemInstruction:
+                "You are a helpful, friendly AI assistant for FOODZONE. " +
+                "Use the provided tools to retrieve real-time data or add items to the cart."
+        });
+
+        const chat = model.startChat();
+        const streamResult = await chat.sendMessageStream(message);
+
+        for await (const chunk of streamResult.stream) {
+            const text = chunk.text();
+            if (text) {
+                res.write(`data: ${JSON.stringify({ chunk: text })}\n\n`);
+            }
+        }
+
+        res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+        res.end();
+    } catch (error) {
+        console.error("Gemini SSE Error:", error);
+        res.write(`data: ${JSON.stringify({ error: "Streaming failed" })}\n\n`);
+        res.end();
+    }
+};
+
+// Semantic Menu Search using Gemini text-embedding-004 + Cosine Similarity
+const semanticMenuSearch = async (req, res) => {
+    try {
+        const query = (req.query.q || req.body?.query || "").trim();
+        if (!query) {
+            return res.status(400).json({ success: false, message: "Query is required" });
+        }
+
+        const foods = await foodModel.find({ available: true }).limit(50);
+        if (!foods.length) {
+            return res.json({ success: true, data: [] });
+        }
+
+        const embedModel = genAI.getGenerativeModel({ model: "text-embedding-004" });
+        const queryEmbed = await embedModel.embedContent(query);
+        const qVec = queryEmbed.embedding.values;
+
+        const scored = await Promise.all(
+            foods.map(async (food) => {
+                const text = `${food.name} (${food.category}): ${food.description || ""}`;
+                const itemEmbed = await embedModel.embedContent(text);
+                const score = cosineSimilarity(qVec, itemEmbed.embedding.values);
+                return { ...food._doc, similarity: Number(score.toFixed(4)) };
+            })
+        );
+
+        scored.sort((a, b) => b.similarity - a.similarity);
+        res.json({ success: true, data: scored.slice(0, 6) });
+    } catch (error) {
+        console.error("Semantic Search Error:", error);
+        res.status(500).json({ success: false, message: "Semantic search failed" });
+    }
+};
+
+module.exports = { askChatbot, askChatbotStream, semanticMenuSearch };
