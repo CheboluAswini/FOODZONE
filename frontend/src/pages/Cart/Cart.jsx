@@ -3,7 +3,7 @@ import './Cart.css'
 import { StoreContext } from '../../context/StoreContext'
 import { useNavigate } from 'react-router-dom'
 
-const Cart = () => {
+const Cart = ({ setShowLogin }) => {
   const { cartItems, food_list, removeFromCart, getTotalCartAmount, url } = useContext(StoreContext);
   const navigate = useNavigate();
   
@@ -67,7 +67,13 @@ const Cart = () => {
               <b>₹{finalTotal}</b>
             </div>
           </div>
-          <button onClick={() => navigate('/order')}>PROCEED TO CHECKOUT</button>
+          <button onClick={() => {
+            if (!localStorage.getItem('token')) {
+              if (setShowLogin) setShowLogin(true);
+              return;
+            }
+            navigate('/order');
+          }}>PROCEED TO CHECKOUT</button>
         </div>
         <div className="cart-promocode">
           <div>
