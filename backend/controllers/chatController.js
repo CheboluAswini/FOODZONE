@@ -41,6 +41,10 @@ const tools = [
                     },
                     required: ["itemName"]
                 }
+            },
+            {
+                name: "proceed_to_checkout",
+                description: "Navigate the user to their shopping cart / checkout page when they say proceed, checkout, or go to cart."
             }
         ]
     }
@@ -112,6 +116,11 @@ async function executeTool(name, args, userId, cartActions) {
         return { added: true, item: item.name, quantity: qty, price: item.price };
     }
 
+    if (name === "proceed_to_checkout") {
+        cartActions.push({ type: "NAVIGATE_CART" });
+        return { navigating: true, destination: "/cart" };
+    }
+
     return { error: "Unknown tool" };
 }
 
@@ -127,7 +136,7 @@ function extractUserId(token) {
 
 const askChatbot = async (req, res) => {
     try {
-        const { message } = req.body;
+        const { message, history } = req.body;
         if (!message) {
             return res.status(400).json({ success: false, message: "No message provided" });
         }
@@ -138,12 +147,19 @@ const askChatbot = async (req, res) => {
             tools,
             systemInstruction:
                 "You are a helpful, friendly AI assistant for FOODZONE, an online food delivery platform. " +
-                "Use the provided tools (search_menu, get_my_orders, get_popular_items, add_to_cart) to retrieve real-time data or add items to the cart. " +
+                "Use the provided tools (search_menu, get_my_orders, get_popular_items, add_to_cart, proceed_to_checkout) to retrieve real-time data, add items to the cart, or navigate to checkout. " +
                 "Never hallucinate menu items, prices, or order statuses."
         });
 
-        const chat = model.startChat();
-        let result = await chat.sendMessage(message);
+        const priorContents = Array.isArray(history)
+            ? history
+                .filter(m => m && m.text && !m.isLoading)
+                .slice(-8)
+                .map(m => ({ role: m.isBot ? "model" : "user", parts: [{ text: m.text }] }))
+            : [];
+
+        const contents = [...priorContents, { role: "user", parts: [{ text: message }] }];
+        let result = await model.generateContent({ contents });
         const toolsUsed = [];
         const cartActions = [];
 
@@ -151,13 +167,18 @@ const askChatbot = async (req, res) => {
             const calls = result.response.functionCalls();
             if (!calls || calls.length === 0) break;
 
-            const responses = [];
+            // Append the model's functionCall turn
+            contents.push(result.response.candidates[0].content);
+
+            const responseParts = [];
             for (const call of calls) {
                 toolsUsed.push(call.name);
                 const toolResult = await executeTool(call.name, call.args, userId, cartActions);
-                responses.push({ functionResponse: { name: call.name, response: toolResult } });
+                responseParts.push({ functionResponse: { name: call.name, response: toolResult } });
             }
-            result = await chat.sendMessage(responses);
+            // Send functionResponse with role: 'user' (required by Gemini 2.5 Flash)
+            contents.push({ role: "user", parts: responseParts });
+            result = await model.generateContent({ contents });
         }
 
         res.json({ success: true, answer: result.response.text(), toolsUsed, cartActions });

@@ -1,9 +1,11 @@
 import React, { useState, useContext } from 'react';
+import { useNavigate } from 'react-router-dom';
 import './Chatbot.css';
 import { StoreContext } from '../../context/StoreContext';
 
 const Chatbot = () => {
-    const { url } = useContext(StoreContext);
+    const { url, addToCart } = useContext(StoreContext);
+    const navigate = useNavigate();
     const [isOpen, setIsOpen] = useState(false);
     const [messages, setMessages] = useState([
         { text: "Hi! I am the FoodZone bot. How can I help you today?", isBot: true }
@@ -32,10 +34,24 @@ const Chatbot = () => {
                     'Content-Type': 'application/json',
                     'token': token
                 },
-                body: JSON.stringify({ message: input })
+                body: JSON.stringify({ message: input, history: messages })
             });
 
             const data = await response.json();
+
+            if (data.success && Array.isArray(data.cartActions)) {
+                for (const action of data.cartActions) {
+                    if (action.type === 'ADD_TO_CART' && action.itemId) {
+                        const qty = Math.max(1, Number(action.quantity) || 1);
+                        for (let i = 0; i < qty; i++) {
+                            await addToCart(action.itemId);
+                        }
+                    } else if (action.type === 'NAVIGATE_CART') {
+                        setIsOpen(false);
+                        navigate('/cart');
+                    }
+                }
+            }
             
             setMessages(prev => {
                 const filtered = prev.filter(m => !m.isLoading);
